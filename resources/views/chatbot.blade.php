@@ -5,6 +5,57 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Asisten AI Perahu IoT</title>
 <style>
+    /* ===== Tema: variabel warna (terang = default, gelap = html.dark) ===== */
+    :root {
+        color-scheme: light;
+        --bg: #f1f5f9;            /* slate-100 */
+        --stage-glow: rgba(99, 102, 241, 0.14);
+        --panel: #ffffff;
+        --panel-border: #e5e7eb;  /* gray-200 */
+        --text: #1f2937;          /* gray-800 */
+        --muted: #6b7280;         /* gray-500 */
+        --pill-bg: #ffffff;
+        --pill-border: #e5e7eb;
+        --accent-text: #4f46e5;   /* indigo-600 */
+        --bubble-bot-bg: #f1f5f9;
+        --bubble-bot-text: #1f2937;
+        --bubble-bot-border: #e2e8f0;
+        --bubble-user-bg: #4f46e5;
+        --bubble-user-text: #ffffff;
+        --input-bg: #f1f5f9;
+        --input-text: #1f2937;
+        --input-border: #e2e8f0;
+        --focus: #6366f1;
+        --seg-bg: #f1f5f9;
+        --seg-active-bg: #4f46e5;
+        --seg-active-text: #ffffff;
+    }
+
+    html.dark {
+        color-scheme: dark;
+        --bg: #0f0f1a;
+        --stage-glow: rgba(99, 102, 241, 0.18);
+        --panel: #1a1a2e;
+        --panel-border: #1f2937;  /* gray-800 */
+        --text: #f3f4f6;          /* gray-100 */
+        --muted: #9ca3af;         /* gray-400 */
+        --pill-bg: #1a1a2e;
+        --pill-border: #2d2d44;
+        --accent-text: #a5b4fc;   /* indigo-300 */
+        --bubble-bot-bg: #2d2d44;
+        --bubble-bot-text: #f3f4f6;
+        --bubble-bot-border: #3a3a55;
+        --bubble-user-bg: #4f46e5;
+        --bubble-user-text: #ffffff;
+        --input-bg: #121222;
+        --input-text: #f3f4f6;
+        --input-border: #2d2d44;
+        --focus: #818cf8;
+        --seg-bg: #121222;
+        --seg-active-bg: #4f46e5;
+        --seg-active-text: #ffffff;
+    }
+
     * {
         box-sizing: border-box;
         margin: 0;
@@ -13,14 +64,13 @@
 
     body {
         height: 100vh;
-        background-image: url('/storage/pelabuhan 1.0.png');
-        background-size: cover;
-        background-position: center;
-        background-repeat: no-repeat;
-        color: #eaf2f8;
+        height: 100dvh;
+        background: var(--bg);
+        color: var(--text);
         font-family: 'Segoe UI', sans-serif;
         display: flex;
         overflow: hidden;
+        transition: background-color 0.3s, color 0.3s;
     }
 
     .stage {
@@ -30,7 +80,7 @@
         align-items: center;
         justify-content: center;
         position: relative;
-        background: transparent;
+        background: radial-gradient(circle at 50% 42%, var(--stage-glow), transparent 65%);
     }
 
     .stage-status {
@@ -39,12 +89,13 @@
         left: 50%;
         transform: translateX(-50%);
         font-size: 13px;
-        color: #93a8bd;
-        background: #12283d;
+        color: var(--muted);
+        background: var(--pill-bg);
         padding: 6px 16px;
         border-radius: 20px;
-        border: 1px solid #1e3a52;
+        border: 1px solid var(--pill-border);
         z-index: 10;
+        transition: background-color 0.3s, border-color 0.3s;
     }
 
     #vrm-canvas-wrap {
@@ -64,7 +115,7 @@
         top: 50%;
         left: 50%;
         transform: translate(-50%, -50%);
-        color: #93a8bd;
+        color: var(--muted);
         font-size: 13px;
         text-align: center;
     }
@@ -76,7 +127,7 @@
         transform: translateX(-50%);
         font-size: 16px;
         font-weight: 600;
-        color: #7fd4ff;
+        color: var(--accent-text);
         text-align: center;
     }
 
@@ -86,7 +137,7 @@
         left: 50%;
         transform: translateX(-50%);
         font-size: 12px;
-        color: #93a8bd;
+        color: var(--muted);
         text-align: center;
         max-width: 280px;
     }
@@ -96,16 +147,52 @@
         min-width: 340px;
         display: flex;
         flex-direction: column;
-        background: transparent;
-        border-left: 1px solid rgba(255, 255, 255, 0.25);
+        background: var(--panel);
+        border-left: 1px solid var(--panel-border);
+        transition: background-color 0.3s, border-color 0.3s;
     }
 
     .chat-header {
-        padding: 18px 20px;
-        border-bottom: 1px solid #1e3a52;
+        padding: 14px 20px;
+        border-bottom: 1px solid var(--panel-border);
         font-size: 15px;
         font-weight: 600;
-        color: #eaf2f8;
+        color: var(--text);
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+    }
+
+    /* ===== Switch tema: Terang / Gelap / Auto ===== */
+    .theme-switch {
+        display: flex;
+        gap: 2px;
+        padding: 3px;
+        border-radius: 10px;
+        background: var(--seg-bg);
+        border: 1px solid var(--input-border);
+    }
+
+    .theme-switch button {
+        border: none;
+        background: transparent;
+        color: var(--muted);
+        font-size: 13px;
+        line-height: 1;
+        padding: 6px 9px;
+        border-radius: 7px;
+        cursor: pointer;
+        transition: background-color 0.2s, color 0.2s;
+    }
+
+    .theme-switch button:hover {
+        color: var(--text);
+    }
+
+    .theme-switch button.active {
+        background: var(--seg-active-bg);
+        color: var(--seg-active-text);
     }
 
     .messages {
@@ -129,20 +216,21 @@
 
     .bubble.user {
         align-self: flex-end;
-        background: #3b82f6;
-        color: #06121f;
+        background: var(--bubble-user-bg);
+        color: var(--bubble-user-text);
         border-bottom-right-radius: 4px;
     }
 
     .bubble.bot {
         align-self: flex-start;
-        background: #1e3a52;
-        color: #eaf2f8;
+        background: var(--bubble-bot-bg);
+        color: var(--bubble-bot-text);
+        border: 1px solid var(--bubble-bot-border);
         border-bottom-left-radius: 4px;
     }
 
     .bubble.typing {
-        color: #93a8bd;
+        color: var(--muted);
         font-style: italic;
     }
 
@@ -150,7 +238,7 @@
         display: flex;
         gap: 8px;
         padding: 14px;
-        border-top: 1px solid #1e3a52;
+        border-top: 1px solid var(--panel-border);
     }
 
     .input-bar input {
@@ -158,15 +246,20 @@
         min-width: 0;
         padding: 12px 14px;
         border-radius: 10px;
-        border: none;
-        background: #12283d;
-        color: #eaf2f8;
+        border: 1px solid var(--input-border);
+        background: var(--input-bg);
+        color: var(--input-text);
         font-size: 14px;
         outline: none;
     }
 
+    .input-bar input::placeholder {
+        color: var(--muted);
+    }
+
     .input-bar input:focus {
-        box-shadow: 0 0 0 2px #3b82f6;
+        border-color: var(--focus);
+        box-shadow: 0 0 0 2px var(--focus);
     }
 
     .input-bar button {
@@ -188,7 +281,7 @@
     .input-bar button.mic-btn {
         padding: 0 14px;
         font-size: 18px;
-        background: #3b82f6;
+        background: #4f46e5;
         color: #fff;
     }
 
@@ -230,6 +323,8 @@
             width: 100%;
             min-width: 0;
             height: 45vh;
+            border-left: none;
+            border-top: 1px solid var(--panel-border);
         }
 
         .stage {
@@ -242,6 +337,22 @@
         }
     }
 </style>
+
+<!-- Terapkan tema SEBELUM halaman tampil (anti-kedip). Pakai kunci 'theme' yang sama dengan dashboard -->
+<script>
+    window.applyTheme = function (theme) {
+        var html = document.documentElement;
+        var dark = theme === 'dark' ||
+            (theme !== 'light' && window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches);
+        html.classList.remove('light', 'dark');
+        html.classList.add(dark ? 'dark' : 'light');
+    };
+    (function () {
+        var t = 'auto';
+        try { t = localStorage.getItem('theme') || 'auto'; } catch (e) {}
+        window.applyTheme(t);
+    })();
+</script>
 
 <script type="importmap">
 {
@@ -266,7 +377,14 @@
 </div>
 
 <div class="chat-panel">
-    <div class="chat-header">Chat</div>
+    <div class="chat-header">
+        <span>Chat</span>
+        <div class="theme-switch" id="themeSwitch" role="group" aria-label="Tema">
+            <button type="button" data-theme="light" title="Terang">☀️</button>
+            <button type="button" data-theme="dark" title="Gelap">🌙</button>
+            <button type="button" data-theme="auto" title="Ikuti sistem">🖥️</button>
+        </div>
+    </div>
     <div class="messages" id="messages"></div>
     <div class="input-bar">
         <input type="text" id="messageInput" placeholder="Tulis pesan..." autocomplete="off">
@@ -275,6 +393,34 @@
         <button id="sendBtn">Kirim</button>
     </div>
 </div>
+
+<!-- ============ SWITCH TEMA (sinkron dengan dashboard lewat localStorage 'theme') ============ -->
+<script>
+(function () {
+    var buttons = document.querySelectorAll('#themeSwitch button');
+    function current() {
+        try { return localStorage.getItem('theme') || 'auto'; } catch (e) { return 'auto'; }
+    }
+    function mark(theme) {
+        buttons.forEach(function (b) { b.classList.toggle('active', b.dataset.theme === theme); });
+    }
+    buttons.forEach(function (b) {
+        b.addEventListener('click', function () {
+            var t = b.dataset.theme;
+            try { localStorage.setItem('theme', t); } catch (e) {}
+            window.applyTheme(t);
+            mark(t);
+        });
+    });
+    // Kalau mode Auto, ikuti perubahan tema sistem secara langsung
+    if (window.matchMedia) {
+        window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', function () {
+            if (current() === 'auto') window.applyTheme('auto');
+        });
+    }
+    mark(current());
+})();
+</script>
 
 <!-- ============ MODUL 3D: load & animasiin karakter VRM ============ -->
 <script type="module">

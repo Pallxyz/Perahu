@@ -358,6 +358,11 @@
                         @include('partials.tab-system')
                     </div>
 
+                    <!-- Anastasia AI: command bar + chat + karakter 3D (lazy-load) -->
+                    <div class="mt-4">
+                        @include('partials.anastasia-dock')
+                    </div>
+
                 </div>
             </main>
 

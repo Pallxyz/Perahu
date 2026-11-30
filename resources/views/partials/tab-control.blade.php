@@ -20,6 +20,86 @@
     mapInitialized: false,
     trailCoords: [],
 
+    // --- PINTU MASUK PERINTAH DARI ANASTASIA AI (suara/chat) ---
+    aiCap: 100,   // batas power sementara dari AI (selalu <= slider Max Power)
+    aiToken: 0,   // dinaikkan tiap ada pembatalan, supaya urutan aksi lama berhenti
+    effMax() { return Math.min(this.maxThrottle, this.aiCap); },
+    sleep(ms) { return new Promise(r => setTimeout(r, ms)); },
+    cancelAi() { this.aiToken++; this.aiCap = 100; },
+
+    // Putar roda ke sudut tertentu lalu tahan (dipakai AI untuk belok)
+    steerTo(target) {
+        clearInterval(this.autoCenterInterval);
+        this.autoCenterInterval = setInterval(() => {
+            if (Math.abs(target - this.wheelAngle) <= 8) {
+                this.wheelAngle = target;
+                this.syncSteering();
+                clearInterval(this.autoCenterInterval);
+            } else {
+                this.wheelAngle += target > this.wheelAngle ? 8 : -8;
+                this.syncSteering();
+            }
+        }, 25);
+    },
+
+    amountToAngle(amount) {
+        return amount === 'slight' ? 30 : (amount === 'sharp' ? 90 : 60);
+    },
+
+    // Jalankan daftar aksi berurutan. Semua angka dibatasi lagi di sini (pengaman lapis kedua).
+    async runActions(list) {
+        const token = ++this.aiToken;
+        const alive = () => token === this.aiToken;
+        for (const a of (list || []).slice(0, 6)) {
+            if (!alive()) return;
+            const secs = Math.min(10, Math.max(0.5, Number(a.seconds) || 0));
+            const sign = a.dir === 'left' || a.steer === 'left' ? -1 : 1;
+
+            if (a.do === 'engine') {
+                if (a.state === 'start' && !this.engineOn) this.toggleEngine();
+                if (a.state === 'stop' && this.engineOn) this.emergencyStop();
+                await this.sleep(300);
+            } else if (a.do === 'drive') {
+                if (!this.engineOn) continue;
+                this.cruiseControl = false;
+                this.aiCap = Math.min(100, Math.max(10, Number(a.power) || 60));
+                if (a.steer === 'left' || a.steer === 'right') this.steerTo(sign * this.amountToAngle(a.amount));
+                this.startDrive(a.dir === 'reverse' ? 'REVERSE' : 'FORWARD');
+                await this.sleep((a.seconds ? secs : 3) * 1000);
+                if (!alive()) return;
+                this.stopDrive();
+                this.endWheelDrag();
+                this.aiCap = 100;
+                await this.sleep(700);
+            } else if (a.do === 'steer') {
+                if (!this.engineOn) continue;
+                if (a.dir === 'center') { this.endWheelDrag(); await this.sleep(400); continue; }
+                this.steerTo(sign * this.amountToAngle(a.amount));
+                await this.sleep((a.seconds ? Math.min(5, secs) : 2) * 1000);
+                if (!alive()) return;
+                this.endWheelDrag();
+            } else if (a.do === 'light') {
+                if (this.navLightOn !== (a.state === 'on')) this.toggleNavLight();
+            } else if (a.do === 'horn') {
+                this.triggerHorn(true);
+                await this.sleep(Math.min(3, Math.max(0.5, Number(a.seconds) || 1)) * 1000);
+                this.triggerHorn(false);
+            } else if (a.do === 'stop') {
+                this.softStop();
+            } else if (a.do === 'emergency') {
+                this.emergencyStop();
+            }
+        }
+    },
+
+    // Berhenti halus: batalkan urutan AI, gas dilepas, kemudi lurus (mesin tetap hidup)
+    softStop() {
+        this.cancelAi();
+        this.cruiseControl = false;
+        this.stopDrive();
+        this.endWheelDrag();
+    },
+
     // --- EFEK GETAR HALUS (HP) ---
     vibrate(ms = 20) {
         if (navigator.vibrate) navigator.vibrate(ms);
@@ -240,8 +320,8 @@
         this.gear = targetGear;
         
         this.gasInterval = setInterval(() => {
-            if (this.throttle < this.maxThrottle) {
-                this.throttle = Math.min(this.maxThrottle, this.throttle + 5);
+            if (this.throttle < this.effMax()) {
+                this.throttle = Math.min(this.effMax(), this.throttle + 5);
                 this.syncThrottle();
             }
         }, 50);
@@ -263,6 +343,7 @@
     },
 
     emergencyStop() {
+        this.cancelAi();
         clearInterval(this.gasInterval);
         clearInterval(this.autoCenterInterval);
         this.engineOn = false;
@@ -291,6 +372,10 @@
     if (['a', 'arrowleft', 'd', 'arrowright'].includes(k)) stopDpadSteer();
     if (k === 'h') { triggerHorn(false); }
 "
+@boat-actions.window="runActions($event.detail.actions)"
+@boat-cancel.window="softStop()"
+@boat-emergency.window="emergencyStop()"
+x-effect="window.boatState = { engineOn, gear, throttle: Math.round(throttle), steering, navLightOn, cruiseControl, maxThrottle }"
 x-init="
     try { leftHanded = localStorage.getItem('nautech_left_handed') === '1'; } catch (e) {}
     $watch('leftHanded', v => { try { localStorage.setItem('nautech_left_handed', v ? '1' : '0'); } catch (e) {} });
