@@ -1,25 +1,11 @@
-{{--
-    ANASTASIA DOCK
-    Command bar + chat + karakter 3D untuk dashboard.
-
-    - Desktop: bar di bawah kokpit (posisinya tetap), panel chat melebar ke bawah bar saat dibuka.
-    - HP: tombol bulat mengambang -> panel naik dari bawah (bottom sheet).
-    - Karakter 3D (VRM ~17 MB) BARU diunduh saat panel pertama kali dibuka & 3D aktif.
-    - Perintah sederhana ("maju", "stop", "lampu nyala") diproses lokal (instan, tanpa AI & tanpa kuota TTS).
-      Kalimat kompleks dikirim ke /api/chat; server membalas { reply, actions } dan aksi dijalankan
-      lewat event 'boat-actions' yang didengar tab-control (memakai fungsi kendali yang sudah ada).
-    - Tombol STOP merah selalu terlihat: batalkan semua aksi AI + hentikan perahu.
---}}
 <script>
 window.anastasiaDock = function () {
-    // Objek berat disimpan di closure, BUKAN di data Alpine (supaya tidak di-proxy oleh Alpine)
     let stage = null, recognition = null, currentAudio = null;
     let audioCtx = null, analyser = null, analyserData = null;
     let typeTimer = null, typeResolve = null, typeFull = null, speechResolver = null, poseTimer = null;
     let abortCtrl = null, histPromise = null;
     const AKSI = /<aksi>[\s\S]*?<\/aksi>/g;
 
-    // Kalimat khas Anastasia untuk perintah lokal
     const R = {
         forward:   ['Siap kapten! Anastasia gaskan maju{S} 🚤', 'Aye aye! Maju{S}, layar terkembang!', 'Berlayar maju{S}, pegangan ya kapten!'],
         reverse:   ['Mundur pelan-pelan{S}, awas buritan! ⚓', 'Siap! Mundur{S}, hati-hati ya kapten.'],
@@ -39,7 +25,6 @@ window.anastasiaDock = function () {
         return a[Math.floor(Math.random() * a.length)].replace('{S}', s);
     };
 
-    // Intensitas mulut dari volume suara TTS (0..1)
     const mouthFn = () => {
         if (!analyser || !analyserData) return 0;
         analyser.getByteFrequencyData(analyserData);
@@ -48,14 +33,12 @@ window.anastasiaDock = function () {
         return Math.min(sum / analyserData.length / 60, 1);
     };
 
-    // ======================= KARAKTER 3D (lazy) =======================
     async function createStage(canvas, onProgress) {
         const THREE = await import('three');
         const { GLTFLoader } = await import('three/addons/loaders/GLTFLoader.js');
         const { VRMLoaderPlugin, VRMUtils } = await import('@pixiv/three-vrm');
 
         const VRM_PATH = '/vrm/anastasia.vrm';
-        // Atur framing kamera di sini kalau badan terpotong / terlalu jauh
         const CAM = { pos: [0, 1.38, 1.7], look: [0, 1.3, 0], fov: 28 };
 
         const renderer = new THREE.WebGLRenderer({ canvas, alpha: true, antialias: true });
@@ -91,13 +74,13 @@ window.anastasiaDock = function () {
             );
         });
 
-        vrm.scene.rotation.y = 0; // kalau menghadap belakang, ganti jadi Math.PI
+        vrm.scene.rotation.y = 0;
         const hum = vrm.humanoid;
         const rightUpper = hum?.getNormalizedBoneNode('rightUpperArm');
         const leftUpper = hum?.getNormalizedBoneNode('leftUpperArm');
         const head = hum?.getNormalizedBoneNode('head');
         const spine = hum?.getNormalizedBoneNode('spine');
-        if (rightUpper) rightUpper.rotation.z = 1.2;   // turunkan tangan dari T-pose
+        if (rightUpper) rightUpper.rotation.z = 1.2;
         if (leftUpper) leftUpper.rotation.z = -1.2;
         scene.add(vrm.scene);
 
@@ -125,8 +108,8 @@ window.anastasiaDock = function () {
                 happy = Math.max(0, happy - dt * 0.6);
                 expr.setValue('happy', happy);
             }
-            if (spine) spine.rotation.x = Math.sin(t * 1.6) * 0.012;               // napas halus
-            if (head) head.rotation.z = THREE.MathUtils.lerp(head.rotation.z, mode === 'think' ? 0.12 : 0, 0.08); // miring saat berpikir
+            if (spine) spine.rotation.x = Math.sin(t * 1.6) * 0.012;
+            if (head) head.rotation.z = THREE.MathUtils.lerp(head.rotation.z, mode === 'think' ? 0.12 : 0, 0.08);
 
             vrm.update(dt);
             renderer.render(scene, camera);
@@ -141,14 +124,16 @@ window.anastasiaDock = function () {
     }
 
     return {
-        // ---------- state ----------
         open: false, input: '', busy: false, listening: false, micSupported: false,
         muted: false, show3d: true,
         status: 'Siap berlayar', mode: 'idle', pose: 'idle',
         stageState: 'idle', stageProgress: 0,
         messages: [], sessionId: '', stopRequested: false,
 
-        // ---------- lifecycle ----------
+        isConnected() {
+            return Boolean(this.wsConnected || window.nautechWsConnected);
+        },
+
         init() {
             try { this.sessionId = localStorage.getItem('perahu_session_id') || ''; } catch (e) {}
             if (!this.sessionId) {
@@ -158,7 +143,7 @@ window.anastasiaDock = function () {
             try {
                 this.muted = localStorage.getItem('anastasia_muted') === '1';
                 const pref = localStorage.getItem('anastasia_3d');
-                this.show3d = pref === null ? window.innerWidth >= 768 : pref === '1'; // di HP default mati (hemat kuota)
+                this.show3d = pref === null ? window.innerWidth >= 768 : pref === '1';
             } catch (e) {}
             this.setupMic();
         },
@@ -205,7 +190,6 @@ window.anastasiaDock = function () {
             }
         },
 
-        // ---------- status / pose ----------
         setMode(m) {
             this.mode = m;
             if (stage) stage.setMode(m);
@@ -224,7 +208,6 @@ window.anastasiaDock = function () {
             if (['Berbicara...', 'Berpikir...'].includes(this.status)) this.status = 'Siap berlayar';
         },
 
-        // ---------- pesan ----------
         push(role, text = '', extra = {}) {
             this.messages.push({ id: Date.now() + Math.random(), role, text, tags: [], note: '', typing: false, ...extra });
             this.scroll();
@@ -245,7 +228,7 @@ window.anastasiaDock = function () {
                         const text = (m.content || '').replace(AKSI, '').trim();
                         if (text) this.push(m.role === 'user' ? 'user' : 'bot', text);
                     });
-                } catch (e) { /* riwayat gagal dimuat: lanjut saja */ }
+                } catch (e) {}
                 if (!this.messages.length) {
                     this.push('bot', 'Halo kapten! Anastasia siap berlayar 🚤 Mau ke mana hari ini? Bilang saja "maju pelan 3 detik", atau tanya apa pun soal perahu ini.');
                     this.pose = 'wave';
@@ -255,7 +238,6 @@ window.anastasiaDock = function () {
             return histPromise;
         },
 
-        // ---------- kirim ----------
         async send(textArg) {
             const text = (typeof textArg === 'string' ? textArg : this.input).trim();
             if (!text || this.busy) return;
@@ -270,7 +252,6 @@ window.anastasiaDock = function () {
             await this.askAI(text);
         },
 
-        // Perintah sederhana -> diproses di browser (instan)
         runLocal(local) {
             const blocked = this.guard(local.actions);
             if (blocked) {
@@ -298,7 +279,7 @@ window.anastasiaDock = function () {
                     body: JSON.stringify({
                         message: text,
                         session_id: this.sessionId,
-                        boat: { ...(window.boatState || {}), connected: !!this.wsConnected },
+                        boat: { ...(window.boatState || {}), connected: this.isConnected() },
                         telemetry: {
                             batteryPercentage: t.batteryPercentage, voltage: t.voltage, speed: t.speed,
                             satellites: t.satellites, rssi: t.rssi, heading: t.heading,
@@ -347,7 +328,6 @@ window.anastasiaDock = function () {
             }
         },
 
-        // ---------- suara balasan (ElevenLabs lewat /api/tts) + efek mengetik ----------
         typeInto(b, text, dur) {
             return new Promise((resolve) => {
                 clearInterval(typeTimer);
@@ -440,18 +420,19 @@ window.anastasiaDock = function () {
             this.finishTalk();
         },
 
-        // STOP: batalkan AI, suara, mic, DAN hentikan perahu
         panicStop() {
             this.stopRequested = true;
             if (abortCtrl) abortCtrl.abort();
             this.stopSpeech();
             if (recognition && this.listening) { try { recognition.abort(); } catch (e) {} }
             window.dispatchEvent(new CustomEvent('boat-cancel'));
+            window.dispatchEvent(new CustomEvent('nautech-log', {
+                detail: { tag: 'ANASTASIA', msg: 'Perintah AI dibatalkan & perahu dihentikan.', color: 'text-amber-400' }
+            }));
             this.status = 'Berhenti!';
             setTimeout(() => { if (this.status === 'Berhenti!') this.status = 'Siap berlayar'; }, 1500);
         },
 
-        // ---------- mic ----------
         setupMic() {
             const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
             if (!SR) return;
@@ -494,11 +475,9 @@ window.anastasiaDock = function () {
             try { recognition.start(); } catch (e) { console.warn(e); }
         },
 
-        // ---------- jembatan ke kontrol perahu ----------
-        // Pengaman lapis pertama di browser (server juga sudah memvalidasi)
         guard(actions) {
             if (actions.every((a) => a.do === 'stop' || a.do === 'emergency')) return null;
-            if (!this.wsConnected) return 'ESP32 belum terhubung, jadi perintah tidak dikirim. Cek koneksi di bagian atas dulu ya, kapten.';
+            if (!this.isConnected()) return 'ESP32 belum terhubung, jadi perintah tidak dikirim. Cek koneksi di bagian atas dulu ya, kapten.';
             let eng = !!(window.boatState && window.boatState.engineOn);
             for (const a of actions) {
                 if (a.do === 'engine') eng = a.state === 'start';
@@ -511,6 +490,9 @@ window.anastasiaDock = function () {
 
         dispatch(actions) {
             window.dispatchEvent(new CustomEvent('boat-actions', { detail: { actions } }));
+            window.dispatchEvent(new CustomEvent('nautech-log', {
+                detail: { tag: 'ANASTASIA', msg: 'Menjalankan: ' + actions.map(a => this.label(a)).join(' → '), color: 'text-indigo-400' }
+            }));
         },
 
         label(a) {
@@ -532,7 +514,6 @@ window.anastasiaDock = function () {
             return a.do;
         },
 
-        // Parser perintah sederhana. Kalau kalimat kompleks / pertanyaan -> return null (diserahkan ke AI)
         parseLocal(raw) {
             const t = raw.toLowerCase().replace(/[.,!?]/g, ' ').replace(/\s+/g, ' ').trim();
             if (!t || t.split(' ').length > 7) return null;
@@ -577,9 +558,9 @@ window.anastasiaDock = function () {
 
 <div x-data="anastasiaDock()" @keydown.escape.window="if (open || busy) panicStop()" class="contents">
 
-    <!-- Tombol bulat (khusus HP, saat panel tertutup) -->
+    <!-- Tombol bulat mengambang (khusus HP: ditaruh di kiri bawah agar tidak menutupi kemudi/D-Pad kanan) -->
     <button type="button" x-show="!open" x-cloak @click="toggle()"
-        class="md:hidden fixed bottom-4 right-4 z-40 w-14 h-14 rounded-full overflow-hidden shadow-lg shadow-indigo-500/30 ring-2 ring-indigo-500 bg-white dark:bg-[#1a1a2e]"
+        class="md:hidden fixed bottom-4 left-4 z-40 w-13 h-13 rounded-full overflow-hidden shadow-lg shadow-indigo-500/30 ring-2 ring-indigo-500 bg-white dark:bg-[#1a1a2e]"
         aria-label="Buka Anastasia AI">
         <img :src="'/img/pose_' + pose + '.png'" alt="Anastasia" class="w-full h-full object-cover object-top">
     </button>
@@ -631,9 +612,9 @@ window.anastasiaDock = function () {
 
                     <!-- Tombol cepat -->
                     <div class="flex gap-1.5 overflow-x-auto px-3 pb-2 pt-1 border-t border-gray-100 dark:border-gray-800/70">
-                        <template x-for="c in ['Maju', 'Mundur', 'Belok kiri', 'Belok kanan', 'Lurus', 'Lampu nyala', 'Lampu mati', 'Klakson']" :key="c">
+                        <template x-for="c in ['Nyalakan mesin', 'Maju', 'Mundur', 'Belok kiri', 'Belok kanan', 'Lurus', 'Lampu nyala', 'Lampu mati', 'Klakson']" :key="c">
                             <button type="button" :disabled="busy" @click="send(c)"
-                                class="shrink-0 text-[11px] font-bold px-2.5 py-1 rounded-full border border-gray-200 dark:border-gray-700 text-gray-600 dark:text-slate-300 hover:border-indigo-500 hover:text-indigo-600 dark:hover:text-indigo-300 disabled:opacity-40 transition"
+                                class="shrink-0 text-[11px] font-bold px-2.5 py-1 rounded-full border border-gray-200 dark:border-gray-700 text-gray-600 dark:text-slate-300 hover:border-indigo-500 hover:text-indigo-600 dark:hover:text-indigo-300 disabled:opacity-40 transition cursor-pointer"
                                 x-text="c"></button>
                         </template>
                     </div>
@@ -642,7 +623,7 @@ window.anastasiaDock = function () {
 
             <!-- BAR PERINTAH (selalu terlihat di desktop) -->
             <div class="flex items-center gap-2 p-2.5 max-md:order-2 md:order-1">
-                <button type="button" @click="toggle()" class="relative w-10 h-10 shrink-0 rounded-full ring-2 ring-indigo-500/40 bg-indigo-500/10" aria-label="Buka/tutup Anastasia AI">
+                <button type="button" @click="toggle()" class="relative w-10 h-10 shrink-0 rounded-full ring-2 ring-indigo-500/40 bg-indigo-500/10 cursor-pointer" aria-label="Buka/tutup Anastasia AI">
                     <img :src="'/img/pose_' + pose + '.png'" alt="Anastasia" class="w-full h-full rounded-full object-cover object-top">
                     <span class="absolute -bottom-0.5 -right-0.5 w-3 h-3 rounded-full ring-2 ring-white dark:ring-[#1a1a2e]"
                         :class="listening ? 'bg-red-500 animate-pulse' : (busy ? 'bg-amber-400 animate-pulse' : 'bg-emerald-500')"></span>
@@ -660,31 +641,31 @@ window.anastasiaDock = function () {
                 <button type="button" @click="toggleMic()" :disabled="!micSupported"
                     :title="micSupported ? 'Bicara' : 'Browser belum mendukung input suara (pakai Chrome/Edge)'"
                     :class="listening ? 'bg-red-500 text-white animate-pulse border-red-500' : 'bg-white dark:bg-[#1a1a2e] text-gray-600 dark:text-slate-300 border-gray-200 dark:border-gray-700 hover:border-indigo-500'"
-                    class="w-9 h-9 shrink-0 flex items-center justify-center rounded-xl border disabled:opacity-40 transition">
+                    class="w-9 h-9 shrink-0 flex items-center justify-center rounded-xl border disabled:opacity-40 transition cursor-pointer">
                     <span class="material-symbols-outlined text-lg">mic</span>
                 </button>
 
                 <button type="button" @click="send()" :disabled="busy || !input.trim()"
-                    class="w-9 h-9 shrink-0 flex items-center justify-center rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white disabled:opacity-40 transition" title="Kirim">
+                    class="w-9 h-9 shrink-0 flex items-center justify-center rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white disabled:opacity-40 transition cursor-pointer" title="Kirim">
                     <span class="material-symbols-outlined text-lg">send</span>
                 </button>
 
                 <button type="button" @click="panicStop()"
-                    class="h-9 px-3 shrink-0 flex items-center gap-1 rounded-xl bg-red-600 hover:bg-red-700 active:scale-95 text-white text-xs font-black tracking-wide transition"
+                    class="h-9 px-3 shrink-0 flex items-center gap-1 rounded-xl bg-red-600 hover:bg-red-700 active:scale-95 text-white text-xs font-black tracking-wide transition cursor-pointer"
                     title="Hentikan perahu & batalkan perintah AI (Esc)">
                     <span class="material-symbols-outlined text-base">stop_circle</span>
                     <span class="hidden sm:inline">STOP</span>
                 </button>
 
                 <div class="hidden sm:flex items-center gap-1 shrink-0">
-                    <button type="button" @click="toggleMute()" class="w-8 h-8 flex items-center justify-center rounded-lg text-gray-500 dark:text-slate-400 hover:bg-gray-100 dark:hover:bg-gray-800" :title="muted ? 'Suara mati' : 'Suara hidup'">
+                    <button type="button" @click="toggleMute()" class="w-8 h-8 flex items-center justify-center rounded-lg text-gray-500 dark:text-slate-400 hover:bg-gray-100 dark:hover:bg-gray-800 cursor-pointer" :title="muted ? 'Suara mati' : 'Suara hidup'">
                         <span class="material-symbols-outlined text-lg" x-text="muted ? 'volume_off' : 'volume_up'"></span>
                     </button>
-                    <button type="button" @click="toggle3d()" class="w-8 h-8 flex items-center justify-center rounded-lg hover:bg-gray-100 dark:hover:bg-gray-800"
+                    <button type="button" @click="toggle3d()" class="w-8 h-8 flex items-center justify-center rounded-lg hover:bg-gray-100 dark:hover:bg-gray-800 cursor-pointer"
                         :class="show3d ? 'text-indigo-600 dark:text-indigo-300' : 'text-gray-400'" :title="show3d ? 'Sembunyikan karakter 3D' : 'Tampilkan karakter 3D'">
                         <span class="material-symbols-outlined text-lg">view_in_ar</span>
                     </button>
-                    <button type="button" @click="toggle()" class="w-8 h-8 flex items-center justify-center rounded-lg text-gray-500 dark:text-slate-400 hover:bg-gray-100 dark:hover:bg-gray-800" :title="open ? 'Tutup panel' : 'Buka panel'">
+                    <button type="button" @click="toggle()" class="w-8 h-8 flex items-center justify-center rounded-lg text-gray-500 dark:text-slate-400 hover:bg-gray-100 dark:hover:bg-gray-800 cursor-pointer" :title="open ? 'Tutup panel' : 'Buka panel'">
                         <span class="material-symbols-outlined text-lg" x-text="open ? 'expand_more' : 'expand_less'"></span>
                     </button>
                 </div>

@@ -1,10 +1,10 @@
 <div x-data="{ 
     controlMode: 'wheel', // 'wheel' (Mode Putar) | 'dpad' (Mode D-Pad)
-    leftHanded: false, // false = roda/D-Pad di KANAN (default) | true = roda/D-Pad di KIRI
+    leftHanded: false,    // false = roda/D-Pad di KANAN (default) | true = roda/D-Pad di KIRI
     throttle: 0, 
     maxThrottle: 100,
     steering: 90, 
-    wheelAngle: 0, // Sudut visual roda kemudi (-90° kiri penuh s/d +90° kanan penuh)
+    wheelAngle: 0,        // Sudut visual roda kemudi (-90° kiri penuh s/d +90° kanan penuh)
     isDraggingWheel: false,
     startDragAngle: 0,
     initialWheelAngle: 0,
@@ -21,32 +21,48 @@
     trailCoords: [],
 
     // --- PINTU MASUK PERINTAH DARI ANASTASIA AI (suara/chat) ---
-    aiCap: 100,   // batas power sementara dari AI (selalu <= slider Max Power)
-    aiToken: 0,   // dinaikkan tiap ada pembatalan, supaya urutan aksi lama berhenti
+    aiCap: 100,
+    aiToken: 0,
+    aiWaitResolvers: [],
     effMax() { return Math.min(this.maxThrottle, this.aiCap); },
-    sleep(ms) { return new Promise(r => setTimeout(r, ms)); },
-    cancelAi() { this.aiToken++; this.aiCap = 100; },
+    sleep(ms) {
+        return new Promise((resolve) => {
+            const done = () => {
+                this.aiWaitResolvers = this.aiWaitResolvers.filter(fn => fn !== done);
+                resolve();
+            };
+            this.aiWaitResolvers.push(done);
+            setTimeout(done, ms);
+        });
+    },
+    cancelAi() {
+        this.aiToken++;
+        this.aiCap = 100;
+        const pending = [...this.aiWaitResolvers];
+        this.aiWaitResolvers = [];
+        pending.forEach(fn => fn());
+    },
 
     // Putar roda ke sudut tertentu lalu tahan (dipakai AI untuk belok)
     steerTo(target) {
         clearInterval(this.autoCenterInterval);
         this.autoCenterInterval = setInterval(() => {
-            if (Math.abs(target - this.wheelAngle) <= 8) {
+            if (Math.abs(target - this.wheelAngle) <= 4) {
                 this.wheelAngle = target;
                 this.syncSteering();
                 clearInterval(this.autoCenterInterval);
             } else {
-                this.wheelAngle += target > this.wheelAngle ? 8 : -8;
+                this.wheelAngle += target > this.wheelAngle ? 4 : -4;
                 this.syncSteering();
             }
-        }, 25);
+        }, 35);
     },
 
     amountToAngle(amount) {
         return amount === 'slight' ? 30 : (amount === 'sharp' ? 90 : 60);
     },
 
-    // Jalankan daftar aksi berurutan. Semua angka dibatasi lagi di sini (pengaman lapis kedua).
+    // Jalankan daftar aksi berurutan dari Anastasia AI
     async runActions(list) {
         const token = ++this.aiToken;
         const alive = () => token === this.aiToken;
@@ -70,7 +86,7 @@
                 this.stopDrive();
                 this.endWheelDrag();
                 this.aiCap = 100;
-                await this.sleep(700);
+                await this.sleep(500);
             } else if (a.do === 'steer') {
                 if (!this.engineOn) continue;
                 if (a.dir === 'center') { this.endWheelDrag(); await this.sleep(400); continue; }
@@ -105,64 +121,106 @@
         if (navigator.vibrate) navigator.vibrate(ms);
     },
 
+    // --- PASTIKAN LEAFLET CSS & JS TERMUAT (ANTI-BLANK) ---
+    ensureLeaflet(callback) {
+        if (typeof L !== 'undefined') {
+            callback();
+            return;
+        }
+        if (!document.getElementById('leaflet-css')) {
+            const link = document.createElement('link');
+            link.id = 'leaflet-css';
+            link.rel = 'stylesheet';
+            link.href = 'https://unpkg.com/leaflet@1.9.4/dist/leaflet.css';
+            document.head.appendChild(link);
+        }
+        if (!document.getElementById('leaflet-js')) {
+            const script = document.createElement('script');
+            script.id = 'leaflet-js';
+            script.src = 'https://unpkg.com/leaflet@1.9.4/dist/leaflet.js';
+            script.onload = () => callback();
+            document.head.appendChild(script);
+        } else {
+            const waitL = setInterval(() => {
+                if (typeof L !== 'undefined') {
+                    clearInterval(waitL);
+                    callback();
+                }
+            }, 100);
+        }
+    },
+
     // --- INISIALISASI PETA LEAFLET + JEJAK LINTASAN ---
     initMap() {
-        if (this.mapInitialized) return;
         const mapEl = document.getElementById('map');
         if (!mapEl) return;
-        
-        const lat = parseFloat(this.telemetry?.lat || -6.7320);
-        const lng = parseFloat(this.telemetry?.lng || 108.5523);
 
-        window.leafletMap = L.map('map', {
-            zoomControl: false
-        }).setView([lat, lng], 16);
-
-        L.control.zoom({ position: 'bottomright' }).addTo(window.leafletMap);
-
-        const lightTile = L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
-            maxZoom: 19,
-            attribution: '&copy; OSM'
-        });
-
-        const darkTile = L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', {
-            maxZoom: 19,
-            attribution: '&copy; OSM &copy; CARTO'
-        });
-
-        const updateMapTheme = () => {
-            if (document.documentElement.classList.contains('dark')) {
-                if (window.leafletMap.hasLayer(lightTile)) window.leafletMap.removeLayer(lightTile);
-                if (!window.leafletMap.hasLayer(darkTile)) darkTile.addTo(window.leafletMap);
-            } else {
-                if (window.leafletMap.hasLayer(darkTile)) window.leafletMap.removeLayer(darkTile);
-                if (!window.leafletMap.hasLayer(lightTile)) lightTile.addTo(window.leafletMap);
+        this.ensureLeaflet(() => {
+            if (this.mapInitialized && window.leafletMap) {
+                window.leafletMap.invalidateSize();
+                return;
             }
-        };
 
-        updateMapTheme();
+            const lat = parseFloat(this.telemetry?.lat || -6.7320);
+            const lng = parseFloat(this.telemetry?.lng || 108.5523);
 
-        // Marker USV
-        window.usvMarker = L.marker([lat, lng]).addTo(window.leafletMap)
-            .bindPopup('<b>USV NauTech</b><br>Status: Ready');
+            window.leafletMap = L.map('map', {
+                zoomControl: false
+            }).setView([lat, lng], 16);
 
-        // Garis Jejak Lintasan (Polyline)
-        this.trailCoords = [[lat, lng]];
-        window.usvTrail = L.polyline(this.trailCoords, {
-            color: '#6366f1',
-            weight: 4,
-            opacity: 0.8,
-            dashArray: '6, 6'
-        }).addTo(window.leafletMap);
+            L.control.zoom({ position: 'bottomright' }).addTo(window.leafletMap);
 
-        const observer = new MutationObserver(updateMapTheme);
-        observer.observe(document.documentElement, { attributes: true, attributeFilter: ['class'] });
+            const lightTile = L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+                maxZoom: 19,
+                attribution: '&copy; OSM'
+            });
 
-        window.addEventListener('resize', () => {
-            if (window.leafletMap) window.leafletMap.invalidateSize();
+            const darkTile = L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', {
+                maxZoom: 19,
+                attribution: '&copy; OSM &copy; CARTO'
+            });
+
+            const updateMapTheme = () => {
+                if (document.documentElement.classList.contains('dark')) {
+                    if (window.leafletMap.hasLayer(lightTile)) window.leafletMap.removeLayer(lightTile);
+                    if (!window.leafletMap.hasLayer(darkTile)) darkTile.addTo(window.leafletMap);
+                } else {
+                    if (window.leafletMap.hasLayer(darkTile)) window.leafletMap.removeLayer(darkTile);
+                    if (!window.leafletMap.hasLayer(lightTile)) lightTile.addTo(window.leafletMap);
+                }
+            };
+
+            updateMapTheme();
+
+            // Marker USV
+            window.usvMarker = L.marker([lat, lng]).addTo(window.leafletMap)
+                .bindPopup('<b>USV NauTech</b><br>Status: Ready');
+
+            // Garis Jejak Lintasan (Polyline)
+            this.trailCoords = [[lat, lng]];
+            window.usvTrail = L.polyline(this.trailCoords, {
+                color: '#6366f1',
+                weight: 4,
+                opacity: 0.8,
+                dashArray: '6, 6'
+            }).addTo(window.leafletMap);
+
+            const observer = new MutationObserver(updateMapTheme);
+            observer.observe(document.documentElement, { attributes: true, attributeFilter: ['class'] });
+
+            // Otomatis sesuaikan ukuran peta saat container #map muncul atau berubah ukuran
+            if (window.ResizeObserver) {
+                const resizeObserver = new ResizeObserver(() => {
+                    if (window.leafletMap) {
+                        window.leafletMap.invalidateSize();
+                    }
+                });
+                resizeObserver.observe(mapEl);
+            }
+
+            this.mapInitialized = true;
+            setTimeout(() => window.leafletMap.invalidateSize(), 200);
         });
-
-        this.mapInitialized = true;
     },
 
     centerMapOnBoat() {
@@ -213,6 +271,9 @@
         if (!this.engineOn) {
             this.engineOn = true;
             this.dispatchCommand({ type: 'ENGINE', action: 'START' });
+            window.dispatchEvent(new CustomEvent('nautech-log', {
+                detail: { tag: 'ENGINE', msg: 'Mesin kapal dinyalakan (START).', color: 'text-emerald-400' }
+            }));
         } else {
             this.emergencyStop();
         }
@@ -268,7 +329,8 @@
         if (delta > 180) delta -= 360;
         if (delta < -180) delta += 360;
 
-        this.wheelAngle = Math.max(-90, Math.min(90, this.initialWheelAngle + delta));
+        // Sensitivitas 0.6 agar putaran jari halus & presisi
+        this.wheelAngle = Math.max(-90, Math.min(90, this.initialWheelAngle + (delta * 0.6)));
         this.syncSteering();
     },
 
@@ -278,40 +340,41 @@
         if (this.wheelAngle === 0) return;
 
         this.autoCenterInterval = setInterval(() => {
-            if (Math.abs(this.wheelAngle) <= 4) {
+            if (Math.abs(this.wheelAngle) <= 3) {
                 this.wheelAngle = 0;
                 this.syncSteering();
                 clearInterval(this.autoCenterInterval);
             } else {
-                this.wheelAngle += this.wheelAngle > 0 ? -5 : 5;
+                // Kemudi kembali lurus perlahan (-3° / +3° setiap 45ms)
+                this.wheelAngle += this.wheelAngle > 0 ? -3 : 3;
                 this.syncSteering();
             }
-        }, 30);
+        }, 45);
     },
 
-    // --- LOGIKA BELOK VIA D-PAD / KEYBOARD ---
+    // --- LOGIKA BELOK VIA D-PAD / KEYBOARD (HALUS) ---
     startDpadSteer(direction) {
         if (!this.engineOn) return;
         clearInterval(this.autoCenterInterval);
         const targetAngle = direction === 'LEFT' ? -90 : 90;
         
         this.autoCenterInterval = setInterval(() => {
-            if (Math.abs(targetAngle - this.wheelAngle) <= 8) {
+            if (Math.abs(targetAngle - this.wheelAngle) <= 3) {
                 this.wheelAngle = targetAngle;
                 this.syncSteering();
                 clearInterval(this.autoCenterInterval);
             } else {
-                this.wheelAngle += targetAngle > this.wheelAngle ? 8 : -8;
+                this.wheelAngle += targetAngle > this.wheelAngle ? 3 : -3;
                 this.syncSteering();
             }
-        }, 25);
+        }, 45);
     },
 
     stopDpadSteer() {
         this.endWheelDrag();
     },
 
-    // --- LOGIKA GAS & MUNDUR ---
+    // --- LOGIKA GAS & MUNDUR (AKSELERASI HALUS + BATAS AI) ---
     startDrive(targetGear) {
         if (!this.engineOn) return;
         if (targetGear === 'REVERSE') this.cruiseControl = false;
@@ -320,11 +383,16 @@
         this.gear = targetGear;
         
         this.gasInterval = setInterval(() => {
-            if (this.throttle < this.effMax()) {
-                this.throttle = Math.min(this.effMax(), this.throttle + 5);
+            const limit = this.effMax();
+            if (this.throttle < limit) {
+                // Naik bertahap +2% setiap 80ms agar halus dan tidak menghentak
+                this.throttle = Math.min(limit, this.throttle + 2);
+                this.syncThrottle();
+            } else if (this.throttle > limit) {
+                this.throttle = Math.max(limit, this.throttle - 3);
                 this.syncThrottle();
             }
-        }, 50);
+        }, 80);
     },
 
     stopDrive() {
@@ -332,14 +400,15 @@
         clearInterval(this.gasInterval);
         this.gasInterval = setInterval(() => {
             if (this.throttle > 0) {
-                this.throttle = Math.max(0, this.throttle - 10);
+                // Turun perlahan -4% setiap 70ms saat pedal dilepas
+                this.throttle = Math.max(0, this.throttle - 4);
                 this.syncThrottle();
             } else {
                 this.gear = 'NEUTRAL';
                 this.syncThrottle();
                 clearInterval(this.gasInterval);
             }
-        }, 50);
+        }, 70);
     },
 
     emergencyStop() {
@@ -355,6 +424,9 @@
         this.syncThrottle();
         this.syncSteering();
         this.dispatchCommand({ type: 'EMERGENCY_STOP' });
+        window.dispatchEvent(new CustomEvent('nautech-log', {
+            detail: { tag: 'STOP', msg: 'EMERGENCY STOP diaktifkan. Mesin dimatikan.', color: 'text-red-400' }
+        }));
     }
 }" 
 @keydown.window="
@@ -380,21 +452,13 @@ x-init="
     try { leftHanded = localStorage.getItem('nautech_left_handed') === '1'; } catch (e) {}
     $watch('leftHanded', v => { try { localStorage.setItem('nautech_left_handed', v ? '1' : '0'); } catch (e) {} });
 
-    if (typeof activeTab === 'undefined' || activeTab === 'control') {
-        setTimeout(() => {
-            initMap();
-            if (window.leafletMap) window.leafletMap.invalidateSize();
-        }, 100);
-    }
+    $nextTick(() => {
+        initMap();
+    });
 
     $watch('activeTab', value => {
         if (value === 'control') {
-            setTimeout(() => {
-                initMap();
-                if (window.leafletMap) {
-                    window.leafletMap.invalidateSize();
-                }
-            }, 50);
+            $nextTick(() => initMap());
         }
     });
 "
@@ -488,9 +552,7 @@ class="select-none">
             </div>
         </div>
 
-        <!-- Body Kokpit:
-             Mobile: Peta Mini (atas) -> Instrumen & Pedal Gas/Mundur (tengah, saling tukar jika leftHanded) -> Roda Kemudi / D-Pad (bawah)
-             Desktop (md+): Kolom Kiri (4 col) & Kolom Kanan (4 col) bertukar posisi saat leftHanded aktif, Tengah (4 col): Peta Mini + Instrumen -->
+        <!-- Body Kokpit -->
         <div class="p-3 sm:p-4 grid grid-cols-2 md:grid-cols-12 gap-3 sm:gap-4 items-stretch">
             
             <!-- 1. PETA NAVIGASI KAPAL -->
@@ -516,13 +578,15 @@ class="select-none">
                         <span class="px-1.5 py-0.5 rounded-full text-[9px] font-bold"
                               :class="typeof wsConnected !== 'undefined' && wsConnected && telemetry?.satellites > 0 
                                   ? 'bg-emerald-100 dark:bg-emerald-900/40 text-emerald-600 dark:text-emerald-400' 
-                                  : 'bg-red-100 dark:bg-red-900/40 text-red-600 dark:text-red-400'"
-                              x-text="typeof wsConnected !== 'undefined' && wsConnected && telemetry?.satellites > 0 ? telemetry.satellites + ' Sat' : 'No GPS'">
+                                  : (typeof wsConnected !== 'undefined' && wsConnected 
+                                      ? 'bg-amber-100 dark:bg-amber-900/40 text-amber-600 dark:text-amber-400' 
+                                      : 'bg-red-100 dark:bg-red-900/40 text-red-600 dark:text-red-400')"
+                              x-text="typeof wsConnected !== 'undefined' && wsConnected && telemetry?.satellites > 0 ? telemetry.satellites + ' Sat' : (typeof wsConnected !== 'undefined' && wsConnected ? 'Searching...' : 'No GPS')">
                         </span>
                     </div>
                 </div>
                 <!-- Container Peta Mini -->
-                <div id="map" class="w-full h-[105px] sm:h-[115px] rounded-lg border border-gray-200 dark:border-gray-700 z-10"></div>
+                <div id="map" class="w-full h-[105px] sm:h-[115px] rounded-lg border border-gray-200 dark:border-gray-700 z-10 overflow-hidden"></div>
             </div>
 
             <!-- 2. INSTRUMEN KAPAL / NETRAL -->

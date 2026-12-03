@@ -65,8 +65,12 @@
                 <div class="p-2 bg-gray-50 dark:bg-[#121222] rounded-xl border border-gray-100 dark:border-gray-800">
                     <span class="block text-[10px] text-gray-500 dark:text-gray-400">Jumlah Satelit</span>
                     <span class="font-bold"
-                          :class="wsConnected && (telemetry?.satellites ?? 0) > 0 ? 'text-emerald-500' : 'text-red-500'"
-                          x-text="wsConnected && (telemetry?.satellites ?? 0) > 0 ? telemetry.satellites + ' Sat (Locked)' : '0 Sat (No Fix)'"></span>
+                          :class="wsConnected && (telemetry?.satellites ?? 0) > 0 
+                              ? 'text-emerald-500' 
+                              : (wsConnected ? 'text-amber-500' : 'text-red-500')"
+                          x-text="wsConnected && (telemetry?.satellites ?? 0) > 0 
+                              ? telemetry.satellites + ' Sat (Locked)' 
+                              : (wsConnected ? '0 Sat (Searching...)' : 'Offline (No GPS)')"></span>
                 </div>
                 <div class="p-2 bg-gray-50 dark:bg-[#121222] rounded-xl border border-gray-100 dark:border-gray-800">
                     <span class="block text-[10px] text-gray-500 dark:text-gray-400">Koordinat (Lat, Lng)</span>

@@ -37,22 +37,30 @@
             }
     
             localStorage.setItem('esp32_ip', this.esp32Ip);
+            window.nautechWsConnected = false;
     
             try {
                 this.ws = new WebSocket(`ws://${this.esp32Ip}:81`);
     
                 this.ws.onopen = () => {
                     this.wsConnected = true;
-                    console.log('Terhubung ke ESP32!');
+                    window.nautechWsConnected = true;
+                    window.dispatchEvent(new CustomEvent('nautech-log', {
+                        detail: { tag: 'CONNECT', msg: `Terhubung ke WebSocket ws://${this.esp32Ip}:81`, color: 'text-emerald-400' }
+                    }));
                 };
     
                 this.ws.onclose = () => {
                     this.wsConnected = false;
-                    console.log('Koneksi ESP32 Terputus');
+                    window.nautechWsConnected = false;
+                    window.dispatchEvent(new CustomEvent('nautech-log', {
+                        detail: { tag: 'DISCONNECT', msg: `Koneksi ke ESP32 (${this.esp32Ip}) terputus.`, color: 'text-red-400' }
+                    }));
                 };
     
                 this.ws.onerror = (err) => {
                     this.wsConnected = false;
+                    window.nautechWsConnected = false;
                     console.error('Error WebSocket:', err);
                 };
     
@@ -85,6 +93,15 @@
             } catch (err) {
                 console.error('Gagal membuat koneksi WebSocket:', err);
             }
+        },
+
+        disconnectWS() {
+            if (this.ws) {
+                this.ws.close();
+                this.ws = null;
+            }
+            this.wsConnected = false;
+            window.nautechWsConnected = false;
         },
     
         sendCommand(command) {
@@ -210,7 +227,13 @@
                             <i class="bi bi-cpu text-lg"></i>
                             <span>System</span>
                         </button>
-                        
+
+                        <!-- Link ke halaman Chatbot AI (halaman terpisah, bukan tab) -->
+                        <a href="{{ route('chatbot') }}"
+                            class="w-full flex items-center gap-3 px-4 py-3 rounded-xl text-sm font-medium transition duration-200 text-gray-600 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-800/60 hover:text-indigo-600 dark:hover:text-indigo-400">
+                            <i class="bi bi-robot text-lg"></i>
+                            <span>Chatbot AI</span>
+                        </a>
                     </nav>
                 </div>
 
@@ -305,11 +328,11 @@
             </div>
 
             <!-- MAIN CONTENT AREA DIBAGIAN KANAN -->
-            <main class="flex-1 p-6 overflow-y-auto">
-                <div class="max-w-6xl mx-auto">
+            <main class="flex-1 p-4 sm:p-6 overflow-y-auto pb-24 md:pb-6">
+                <div class="max-w-6xl mx-auto space-y-4">
 
                     <!-- Mobile Header dengan Tombol Hamburger -->
-                    <div class="flex items-center justify-between mb-4 md:hidden">
+                    <div class="flex items-center justify-between md:hidden">
                         <div class="flex items-center gap-2">
                             <span
                                 class="material-symbols-outlined text-indigo-600 dark:text-indigo-400 text-2xl">directions_boat</span>
@@ -323,7 +346,7 @@
 
                     <!-- Connection Bar -->
                     <div
-                        class="bg-white dark:bg-[#1a1a2e] border border-gray-200 dark:border-gray-800 rounded-2xl p-4 shadow-sm flex flex-col sm:flex-row items-center justify-between gap-4 mb-6 transition-colors duration-300">
+                        class="bg-white dark:bg-[#1a1a2e] border border-gray-200 dark:border-gray-800 rounded-2xl p-4 shadow-sm flex flex-col sm:flex-row items-center justify-between gap-4 transition-colors duration-300">
                         <div class="flex items-center gap-2">
                             <span class="w-2.5 h-2.5 rounded-full"
                                 :class="wsConnected ? 'bg-emerald-500 animate-pulse' : 'bg-red-500'"></span>
@@ -334,7 +357,7 @@
                             <input x-model="esp32Ip" type="text" placeholder="IP ESP32"
                                 class="text-sm rounded-xl border border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-[#2d2d44] text-gray-800 dark:text-gray-100 px-3 py-1.5 w-full sm:w-56 focus:outline-none focus:ring-2 focus:ring-indigo-500 transition">
                             <button type="button" @click="connectWS()"
-                                class="text-sm px-4 py-1.5 rounded-xl text-white font-semibold bg-indigo-600 hover:bg-indigo-700 transition whitespace-nowrap">Connect
+                                class="text-sm px-4 py-1.5 rounded-xl text-white font-semibold bg-indigo-600 hover:bg-indigo-700 transition whitespace-nowrap cursor-pointer">Connect
                                 & Simpan</button>
                         </div>
                     </div>
@@ -352,10 +375,8 @@
                         @include('partials.tab-system')
                     </div>
 
-                    <!-- Anastasia AI: command bar + chat + karakter 3D (lazy-load) -->
-                    <div class="mt-4">
-                        @include('partials.anastasia-dock')
-                    </div>
+                    <!-- Anastasia AI Dock (Tampil di bawah kokpit di desktop, bottom sheet di HP) -->
+                    @include('partials.anastasia-dock')
 
                 </div>
             </main>

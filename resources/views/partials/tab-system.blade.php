@@ -9,6 +9,9 @@
             msg: msg,
             color: color
         });
+        if (this.systemLogs.length > 80) {
+            this.systemLogs.shift();
+        }
         this.$nextTick(() => {
             if (this.$refs.logBox) {
                 this.$refs.logBox.scrollTop = this.$refs.logBox.scrollHeight;
@@ -36,15 +39,7 @@
         this.addLog('SYSTEM', 'Log konsol dibersihkan.', 'text-slate-400');
     }
 }"
-x-init="
-    $watch('wsConnected', val => {
-        if (val) {
-            addLog('CONNECT', 'Terhubung ke WebSocket ws://' + esp32Ip + ':81', 'text-emerald-400');
-        } else {
-            addLog('DISCONNECT', 'Koneksi ke ESP32 (' + esp32Ip + ') terputus.', 'text-red-400');
-        }
-    });
-"
+@nautech-log.window="addLog($event.detail.tag, $event.detail.msg, $event.detail.color || 'text-emerald-400')"
 class="flex flex-col gap-6">
     
     <!-- 1. Konfigurasi Jaringan & ESP32 -->
@@ -57,12 +52,16 @@ class="flex flex-col gap-6">
         <div class="space-y-4">
             <div>
                 <label class="block text-xs font-medium text-gray-500 dark:text-gray-400 mb-1">Alamat IP WebSocket ESP32</label>
-                <div class="flex gap-2">
+                <div class="flex flex-wrap sm:flex-nowrap gap-2">
                     <input x-model="esp32Ip" type="text" placeholder="192.168.1.50"
                            class="text-sm rounded-xl border border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-[#121222] text-gray-800 dark:text-gray-100 px-3 py-2 w-full focus:outline-none focus:ring-2 focus:ring-indigo-500 transition">
                     <button type="button" @click="addLog('NET', 'Menghubungkan ke ws://' + esp32Ip + ':81...', 'text-sky-400'); connectWS()" 
                             class="px-4 py-2 rounded-xl text-white font-semibold text-sm bg-indigo-600 hover:bg-indigo-700 transition whitespace-nowrap cursor-pointer">
                         Simpan & Konek
+                    </button>
+                    <button type="button" x-show="wsConnected" @click="disconnectWS()" 
+                            class="px-4 py-2 rounded-xl text-red-600 dark:text-red-400 border border-red-300 dark:border-red-800 bg-red-50 dark:bg-red-950/30 hover:bg-red-100 dark:hover:bg-red-950/50 font-semibold text-sm transition whitespace-nowrap cursor-pointer">
+                        Putuskan
                     </button>
                 </div>
             </div>
