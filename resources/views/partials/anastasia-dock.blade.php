@@ -558,7 +558,7 @@ window.anastasiaDock = function () {
 
 <div x-data="anastasiaDock()" @keydown.escape.window="if (open || busy) panicStop()" class="contents">
 
-    <!-- Tombol bulat mengambang (khusus HP: ditaruh di kiri bawah agar tidak menutupi kemudi/D-Pad kanan) -->
+    <!-- Tombol bulat mengambang (HP: di kiri bawah agar tidak menutupi kemudi/D-Pad kanan) -->
     <button type="button" x-show="!open" x-cloak @click="toggle()"
         class="md:hidden fixed bottom-4 left-4 z-40 w-13 h-13 rounded-full overflow-hidden shadow-lg shadow-indigo-500/30 ring-2 ring-indigo-500 bg-white dark:bg-[#1a1a2e]"
         aria-label="Buka Anastasia AI">

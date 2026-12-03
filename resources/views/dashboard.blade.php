@@ -375,7 +375,7 @@
                         @include('partials.tab-system')
                     </div>
 
-                    <!-- Anastasia AI Dock (Tampil di bawah kokpit di desktop, bottom sheet di HP) -->
+                    <!-- Anastasia AI Dock -->
                     @include('partials.anastasia-dock')
 
                 </div>
